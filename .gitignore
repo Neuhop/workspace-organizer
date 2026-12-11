@@ -1,0 +1,28 @@
+# env, secrets
+.env
+.env.*
+
+# runtime / generated data
+data/
+logs/
+outputs/
+*.db
+*.sqlite
+workspace_index.json
+
+# python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.pytest_cache/
+
+# node
+node_modules/
+
+# rendered media
+render-media/
+*.mp4
+
+# OS
+.DS_Store

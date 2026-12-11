@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# new-project - create or archive a project bundle in the workspace.
+#
+#   new-project "<Nama Project>" <ITEMFORMAT> [YYYY-MM-DD]
+#   new-project --archive <bundle path>
+#   new-project --list [YYYY]
+#
+# Layout: $WORKSPACE_ROOT/project/<YYYY>/<NN>-<Nama> - <ITEMFORMAT>/
+# Numbering is atomic (mkdir), never reused, zero-padded to 2 digits
+# (3 digits once the year passes 99). Sort names with `sort -V`.
+set -euo pipefail
+
+WORKSPACE_ROOT="${WORKSPACE_ROOT:-$HOME/workspace}"
+PROJECTS="$WORKSPACE_ROOT/project"
+FORMATS="PDF VIDEO IMAGE HTML XLSX DOCX PPTX SLIDES AUDIO CODE DATA ARCHIVE"
+
+die() { printf 'new-project: %s\n' "$*" >&2; exit 1; }
+
+sanitize() { printf '%s' "$1" | tr -d '/\\:*?"<>|' | sed -E 's/^ +| +$//g'; }
+
+next_number() {  # $1 = year dir (already created)
+  local year_dir="$1" width=2 n
+  if compgen -G "$year_dir/[0-9][0-9][0-9]-*" >/dev/null; then width=3; fi
+  n=$(( 10#$(_max_number "$year_dir") + 1 ))
+  printf "%0${width}d" "$n"
+}
+
+_max_number() {
+  local max=0 f base
+  for f in "$1"/[0-9][0-9]*; do
+    [[ -d "$f" ]] || continue
+    base="$(basename "$f")"
+    base="${base%%-*}"
+    [[ "$base" =~ ^[0-9]+$ ]] || continue
+    (( 10#$base > max )) && max=$(( 10#$base ))
+  done
+  printf '%s' "$max"
+}
+
+create() {
+  local name="$1" format="$2" date=""
+  [[ $# -ge 3 ]] && date="$3"
+  [[ $# -ge 1 ]] || die "project name required"
+  [[ " $FORMATS " == *" $(printf '%s' "$format" | tr a-z A-Z) "* ]] || die "ITEMFORMAT must be one of: $FORMATS"
+  format="$(printf '%s' "$format" | tr a-z A-Z)"
+  name="$(sanitize "$name")"
+  [[ -n "$name" ]] || die "project name empty after sanitizing"
+
+  local year
+  if [[ -n "$date" ]]; then
+    [[ "$date" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || die "date must be YYYY-MM-DD"
+    year="${date%%-*}"
+  else
+    year="$(date +%Y)"
+  fi
+
+  local year_dir="$PROJECTS/$year" bundle num
+  mkdir -p "$year_dir"
+  while :; do
+    num="$(next_number "$year_dir")"
+    bundle="$year_dir/$num-$name - $format"
+    if mkdir "$bundle" 2>/dev/null; then break; fi   # atomic claim
+    sleep 0.1
+  done
+  mkdir -p "$bundle"/{input,output,notes}
+  printf '%s\n' "$bundle"
+}
+
+archive() {
+  local bundle="${1%\/}"
+  [[ -d "$bundle" ]] || die "not a directory: $bundle"
+  local year name dest
+  year="$(basename "$(dirname "$bundle")")"
+  [[ "$year" =~ ^[0-9]{4}$ ]] || die "bundle is not inside project/<YYYY>/: $bundle"
+  name="$(basename "$bundle")"
+  dest="$PROJECTS/.archive/$year"
+  mkdir -p "$dest"
+  [[ ! -e "$dest/$name" ]] || die "already archived: $dest/$name"
+  mv "$bundle" "$dest/$name"
+  printf '%s\n' "$dest/$name"
+}
+
+list() {
+  local year="${1:-}" d
+  for d in "$PROJECTS"/[0-9][0-9][0-9][0-9]; do
+    [[ -d "$d" ]] || continue
+    [[ -z "$year" || "$(basename "$d")" == "$year" ]] || continue
+    printf '%s/\n' "$(basename "$d")"
+    find "$d" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort -V | sed 's/^/  /'
+  done
+}
+
+case "${1:-}" in
+  "" | -h | --help) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+  --archive) shift; archive "${1:-}"; exit 0 ;;
+  --list)    shift; list "${1:-}"; exit 0 ;;
+esac
+
+create "$@"
