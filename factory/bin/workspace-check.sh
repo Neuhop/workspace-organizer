@@ -14,15 +14,24 @@ warn() { printf 'WARN  %s\n' "$*"; warns=$((warns+1)); }
 fail() { printf 'FAIL  %s\n' "$*"; fails=$((fails+1)); }
 
 # 1. loose entries in $HOME (dotfiles, system dirs and workspace are fine)
-loose=()
+# Files are always bad; extra dirs are only a WARN (CI/dev hosts have their own),
+# unless WORKSPACE_STRICT_HOME=1 which treats them as FAIL.
+loose_files=(); extra_dirs=()
 for e in "$HOME"/*; do
   [[ -e "$e" ]] || continue
   case "$(basename "$e")" in
     workspace|snap) continue ;;   # workspace root; snap is a system dir
   esac
-  loose+=("$(basename "$e")")
+  if [[ -d "$e" ]]; then extra_dirs+=("$(basename "$e")"); else loose_files+=("$(basename "$e")"); fi
 done
-[[ ${#loose[@]} -eq 0 ]] && ok "no loose entries in \$HOME" || fail "loose entries in \$HOME: ${loose[*]}"
+if [[ ${#extra_dirs[@]} -gt 0 ]]; then
+  if [[ "${WORKSPACE_STRICT_HOME:-0}" == "1" ]]; then
+    fail "extra dirs in \$HOME (strict): ${extra_dirs[*]}"
+  else
+    warn "extra dirs in \$HOME: ${extra_dirs[*]}"
+  fi
+fi
+[[ ${#loose_files[@]} -eq 0 ]] && ok "no loose files in \$HOME" || fail "loose files in \$HOME: ${loose_files[*]}"
 
 # 2. bundle names + numbering
 if [[ -d "$PROJECTS" ]]; then
